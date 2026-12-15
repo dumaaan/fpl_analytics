@@ -1,274 +1,173 @@
-import numpy as np
+"""Staging: typed tables built in DuckDB, straight from one raw run's files.
+
+Every staging table has the columns and types of its entry in schema.json.
+Each column is read from the JSON field of the same name and cast to the
+contract type, unless EXPRESSIONS gives another SQL expression. A field the
+API stops sending becomes NULL, except the fields in REQUIRED_FIELDS: their
+absence stops the run.
+
+Numbers that FPL sends as strings ("form": "5.0") become DOUBLE, and an
+unreadable one becomes 0. Every table carries the season, so tables from
+different seasons can be stacked later. Player and team ids change every
+season; `code` (and `player_code` in past seasons) does not.
+"""
+
+import duckdb
 import pandas as pd
 
+from fpl_analytics import contract
 from fpl_analytics.config import POSITION_BY_ELEMENT_TYPE
+from fpl_analytics.storage import BOOTSTRAP, ELEMENT_SUMMARY, FIXTURES, RawRun
 
-TEAM_COLUMNS = [
-    "id",
-    "name",
-    "short_name",
-    "strength",
-    "strength_overall_home",
-    "strength_overall_away",
-    "strength_attack_home",
-    "strength_attack_away",
-    "strength_defence_home",
-    "strength_defence_away",
+STAGING_TABLES = [
+    "stg_teams", "stg_events", "stg_fixtures", "stg_players",
+    "stg_player_gameweeks", "stg_player_past_seasons", "stg_scoring_rules",
 ]
 
-FIXTURE_COLUMNS = [
-    "id",
-    "event",
-    "team_h",
-    "team_a",
-    "team_h_difficulty",
-    "team_a_difficulty",
-    "kickoff_time",
-    "finished",
-    "team_h_score",
-    "team_a_score",
-]
+# Fields sent as strings that hold numbers. Unreadable values become 0, as before.
+NUMERIC_STRINGS = {
+    "points_per_game", "influence", "creativity", "threat", "ict_index", "expected_goals", "expected_assists",
+    "expected_goal_involvements", "expected_goals_conceded", "selected_by_percent", "form", "value_form",
+    "value_season", "ep_next", "ep_this",
+}
+# Optional numeric fields: unreadable or missing values stay NULL.
+LENIENT_NUMBERS = {
+    "expected_goals_per_90", "expected_assists_per_90", "expected_goal_involvements_per_90",
+    "expected_goals_conceded_per_90", "saves_per_90", "goals_conceded_per_90", "price_change_percent",
+    "penalties_order", "corners_and_indirect_freekicks_order", "direct_freekicks_order",
+    "chance_of_playing_next_round", "chance_of_playing_this_round",
+}
 
-EVENT_COLUMNS = [
-    "id",
-    "name",
-    "deadline_time",
-    "finished",
-    "is_previous",
-    "is_current",
-    "is_next",
-    "average_entry_score",
-    "highest_score",
-    "most_captained",
-    "most_vice_captained",
-    "most_selected",
-    "most_transferred_in",
-    "top_element",
-    "transfers_made",
-]
-
-CHIP_NAMES = ["wildcard", "freehit", "bboost", "3xc"]
-
-PLAYER_RAW_NUMERIC_STRING_COLUMNS = [
-    "points_per_game",
-    "influence",
-    "creativity",
-    "threat",
-    "ict_index",
-    "expected_goals",
-    "expected_assists",
-    "expected_goal_involvements",
-    "expected_goals_conceded",
-    "selected_by_percent",
-    "form",
-    "value_form",
-    "value_season",
-    "ep_next",
-    "ep_this",
-]
-
-PLAYER_RAW_COLUMNS = [
-    "id",
-    "code",
-    "web_name",
-    "first_name",
-    "second_name",
-    "team",
-    "element_type",
-    "now_cost",
-    "total_points",
-    "minutes",
-    "goals_scored",
-    "assists",
-    "clean_sheets",
-    "goals_conceded",
-    "own_goals",
-    "penalties_saved",
-    "penalties_missed",
-    "yellow_cards",
-    "red_cards",
-    "saves",
-    "bonus",
-    "bps",
-    "starts",
-    "transfers_in",
-    "transfers_out",
-    "transfers_in_event",
-    "transfers_out_event",
-    "cost_change_start",
-    "cost_change_event",
-    "dreamteam_count",
-    "in_dreamteam",
-    "chance_of_playing_next_round",
-    "chance_of_playing_this_round",
-    "status",
-    "news",
-    "event_points",
-    "starts_per_90",
-    "clean_sheets_per_90",
-    "defensive_contribution",
-    "defensive_contribution_per_90",
-    "clearances_blocks_interceptions",
-    "recoveries",
-    "tackles",
-    *PLAYER_RAW_NUMERIC_STRING_COLUMNS,
-]
-
-# Newer or less stable bootstrap fields. Missing ones load as empty instead of
-# failing the whole pipeline.
-PLAYER_OPTIONAL_COLUMNS = [
-    "expected_goals_per_90",
-    "expected_assists_per_90",
-    "expected_goal_involvements_per_90",
-    "expected_goals_conceded_per_90",
-    "saves_per_90",
-    "goals_conceded_per_90",
-    "penalties_order",
-    "corners_and_indirect_freekicks_order",
-    "direct_freekicks_order",
-    "price_change_percent",
-    "price_change_projections",
-]
-
-HISTORY_NUMERIC_STRING_COLUMNS = [
-    "influence",
-    "creativity",
-    "threat",
-    "ict_index",
-    "expected_goals",
-    "expected_assists",
-    "expected_goal_involvements",
-    "expected_goals_conceded",
-]
-
-HISTORY_COLUMNS = [
-    "element",
-    "fixture",
-    "round",
-    "opponent_team",
-    "was_home",
-    "kickoff_time",
-    "total_points",
-    "minutes",
-    "starts",
-    "goals_scored",
-    "assists",
-    "clean_sheets",
-    "goals_conceded",
-    "own_goals",
-    "penalties_saved",
-    "penalties_missed",
-    "yellow_cards",
-    "red_cards",
-    "saves",
-    "bonus",
-    "bps",
-    "value",
-    "selected",
-    "transfers_in",
-    "transfers_out",
-    "transfers_balance",
-    "defensive_contribution",
-    "clearances_blocks_interceptions",
-    "recoveries",
-    "tackles",
-    *HISTORY_NUMERIC_STRING_COLUMNS,
-]
+_POSITION_CASE = "CASE CAST(r->>'element_type' AS BIGINT) " + " ".join(
+    f"WHEN {k} THEN '{v}'" for k, v in POSITION_BY_ELEMENT_TYPE.items()
+) + " ELSE 'Unknown' END"
 
 
-def build_teams_df(bootstrap_data: dict) -> pd.DataFrame:
-    return pd.DataFrame(bootstrap_data["teams"])[TEAM_COLUMNS]
+def _chips(name: str) -> str:
+    return (f"COALESCE(CAST(list_filter(CAST(r->'chip_plays' AS JSON[]), lambda c: c->>'chip_name' = '{name}')[1]"
+            f"->>'num_played' AS BIGINT), 0)")
 
 
-def build_events_df(bootstrap_data: dict) -> pd.DataFrame:
-    events = bootstrap_data["events"]
-    df = pd.DataFrame(events).reindex(columns=EVENT_COLUMNS)
-    df["deadline_time"] = pd.to_datetime(df["deadline_time"], utc=True, errors="coerce")
-    for chip in CHIP_NAMES:
-        df[f"chip_{chip}"] = [
-            next((c["num_played"] for c in (e.get("chip_plays") or []) if c["chip_name"] == chip), 0)
-            for e in events
-        ]
-    return df
+_TONIGHT = "list_filter(CAST(r->'price_change_projections' AS JSON[]), lambda p: CAST(p->>'offset' AS BIGINT) = 0)[1]"
+
+EXPRESSIONS = {
+    "stg_events": {f"chip_{c}": _chips(c) for c in ["wildcard", "freehit", "bboost", "3xc"]},
+    "stg_players": {
+        "position": _POSITION_CASE,
+        "news": "COALESCE(r->>'news', '')",
+        "price_change_tonight_pct": f"TRY_CAST({_TONIGHT}->>'projected_percent' AS DOUBLE)",
+        "price_change_likelihood": f"TRY_CAST({_TONIGHT}->>'likelihood' AS DOUBLE)",
+    },
+    "stg_player_gameweeks": {
+        "fixture_id": "r->>'fixture'",
+        "opponent_team_id": "r->>'opponent_team'",
+        "price": "CAST(r->>'value' AS DOUBLE) / 10.0",
+    },
+    "stg_player_past_seasons": {"player_code": "r->>'element_code'"},
+}
+
+# The fields each source must send. Without them the run stops (DataCheckError).
+REQUIRED_FIELDS = {
+    "stg_teams": ["id", "code", "name", "short_name"],
+    "stg_events": ["id", "deadline_time", "finished", "is_next"],
+    "stg_fixtures": ["id", "event", "team_h", "team_a", "kickoff_time", "finished"],
+    "stg_players": ["id", "code", "web_name", "team", "element_type", "now_cost", "total_points", "minutes",
+                    "status"],
+    "stg_player_gameweeks": ["element", "fixture", "round", "was_home", "minutes", "total_points", "value"],
+}
+
+# Each table's rows: one JSON value `r` per row, plus `player_id` for the player files.
+SOURCES = {
+    "stg_teams": "SELECT unnest(CAST(j->'teams' AS JSON[])) AS r FROM raw_bootstrap",
+    "stg_events": "SELECT unnest(CAST(j->'events' AS JSON[])) AS r FROM raw_bootstrap",
+    "stg_fixtures": "SELECT json AS r FROM raw_fixtures",
+    "stg_players": "SELECT unnest(CAST(j->'elements' AS JSON[])) AS r FROM raw_bootstrap",
+    "stg_player_gameweeks": "SELECT pid AS player_id, unnest(CAST(j->'response'->'history' AS JSON[])) AS r "
+                            "FROM raw_summaries",
+    "stg_player_past_seasons": "SELECT pid AS player_id, unnest(CAST(coalesce(j->'response'->'history_past', "
+                               "'[]') AS JSON[])) AS r FROM raw_summaries",
+}
+ORDER_BY = {
+    "stg_player_gameweeks": "player_id, round, kickoff_time, fixture_id",
+    "stg_player_past_seasons": "player_code, season_name",
+}
+
+_SCORING_SQL = """
+WITH scoring AS (SELECT j->'game_config'->'scoring' AS s FROM raw_bootstrap),
+rules AS (SELECT unnest(json_keys(s)) AS rule, s FROM scoring),
+valued AS (SELECT rule, json_extract(s, '$."' || rule || '"') AS v FROM rules)
+SELECT $season AS season, rule, 'ALL' AS position, CAST(v AS DOUBLE) AS points
+FROM valued WHERE json_type(v) IN ('BIGINT', 'UBIGINT', 'DOUBLE')
+UNION ALL
+SELECT $season, rule, position, CAST(json_extract(v, '$."' || position || '"') AS DOUBLE)
+FROM (SELECT rule, v, unnest(json_keys(v)) AS position FROM valued WHERE json_type(v) = 'OBJECT')
+ORDER BY rule, position
+"""
+
+
+def _column_expression(table: str, name: str, sql_type: str) -> str:
+    if name == "season":
+        return "$season"
+    if name == "player_id" and table in ("stg_player_gameweeks", "stg_player_past_seasons"):
+        return "player_id"
+    expr = EXPRESSIONS.get(table, {}).get(name, f"r->>'{name}'")
+    if name in NUMERIC_STRINGS:
+        return f"COALESCE(TRY_CAST({expr} AS DOUBLE), 0.0)"
+    if name in LENIENT_NUMBERS:
+        return f"TRY_CAST({expr} AS {sql_type})"
+    if sql_type == "TIMESTAMP WITH TIME ZONE":
+        return f"TRY_CAST({expr} AS TIMESTAMPTZ)"
+    return f"CAST({expr} AS {sql_type})"
+
+
+def staging_sql(table: str) -> str:
+    """The SELECT that builds one staging table (uses $season)."""
+    if table == "stg_scoring_rules":
+        return _SCORING_SQL
+    columns = ",\n  ".join(f'{_column_expression(table, name, sql_type)} AS "{name}"'
+                           for name, sql_type in contract.columns(table))
+    order = f"\nORDER BY {ORDER_BY[table]}" if table in ORDER_BY else ""
+    return f"SELECT\n  {columns}\nFROM ({SOURCES[table]}){order}"
+
+
+def _missing_fields(conn: duckdb.DuckDBPyConnection, table: str) -> list[str]:
+    row = conn.execute(f"SELECT json_keys(r) FROM ({SOURCES[table]}) LIMIT 1").fetchone()
+    if row is None:
+        return []  # no rows: the table checks report empty tables
+    return [field for field in REQUIRED_FIELDS[table] if field not in row[0]]
+
+
+def _quote_path(path) -> str:
+    return "'" + str(path).replace("'", "''") + "'"
+
+
+def build_staging(conn: duckdb.DuckDBPyConnection, run: RawRun) -> None:
+    """Create every staging table in `conn` from the files of one raw run."""
+    from fpl_analytics.checks import DataCheckError
+
+    conn.execute("CREATE OR REPLACE TEMP VIEW raw_bootstrap AS SELECT json AS j "
+                 f"FROM read_json_objects({_quote_path(run.file(BOOTSTRAP))})")
+    conn.execute("CREATE OR REPLACE TEMP VIEW raw_fixtures AS SELECT json "
+                 f"FROM read_json_objects({_quote_path(run.file(FIXTURES))}, format = 'array')")
+    conn.execute("CREATE OR REPLACE TEMP VIEW raw_summaries AS "
+                 "SELECT CAST(json->>'player_id' AS BIGINT) AS pid, json AS j "
+                 f"FROM read_json_objects({_quote_path(run.file(ELEMENT_SUMMARY))}, format = 'newline_delimited')")
+
+    missing = {t: m for t in REQUIRED_FIELDS if (m := _missing_fields(conn, t))}
+    if missing:
+        raise DataCheckError([f"{t}: the API no longer sends {m}" for t, m in missing.items()])
+
+    for table in STAGING_TABLES:
+        contract.create_table(conn, table)
+        conn.execute(f'INSERT INTO "{table}" BY NAME {staging_sql(table)}', {"season": run.season})
+
+
+def read_table(conn: duckdb.DuckDBPyConnection, table: str) -> pd.DataFrame:
+    """A staging table as a DataFrame for the pandas transforms, without the season column."""
+    return conn.execute(f'SELECT * EXCLUDE (season) FROM "{table}"').fetchdf()
 
 
 def next_event_id(events: pd.DataFrame) -> int | None:
     """Gameweek of the next transfer deadline, or None after the season ends."""
     upcoming = events[events["is_next"].astype(bool)]
     return int(upcoming.iloc[0]["id"]) if not upcoming.empty else None
-
-
-def _tonight_projection(projections: object) -> tuple[float, float]:
-    """(projected_percent, likelihood) for tonight's price update. Percent runs
-    -100..+100; +/-100 means the price moves. Likelihood is signed by direction."""
-    if not isinstance(projections, list):
-        return np.nan, np.nan
-    tonight = next((p for p in projections if p.get("offset") == 0), None)
-    if tonight is None:
-        return np.nan, np.nan
-    return pd.to_numeric(tonight.get("projected_percent"), errors="coerce"), tonight.get("likelihood", np.nan)
-
-
-def build_players_raw_df(bootstrap_data: dict) -> pd.DataFrame:
-    elements = pd.DataFrame(bootstrap_data["elements"])
-    df = elements[PLAYER_RAW_COLUMNS].copy()
-    optional = elements.reindex(columns=PLAYER_OPTIONAL_COLUMNS)
-    df = pd.concat([df, optional], axis=1)
-
-    for col in PLAYER_RAW_NUMERIC_STRING_COLUMNS:
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
-    for col in [
-        "expected_goals_per_90",
-        "expected_assists_per_90",
-        "expected_goal_involvements_per_90",
-        "expected_goals_conceded_per_90",
-        "saves_per_90",
-        "goals_conceded_per_90",
-        "price_change_percent",
-        "penalties_order",
-        "corners_and_indirect_freekicks_order",
-        "direct_freekicks_order",
-        "chance_of_playing_next_round",
-        "chance_of_playing_this_round",
-    ]:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    projections = df["price_change_projections"].map(_tonight_projection)
-    df["price_change_tonight_pct"] = [p[0] for p in projections]
-    df["price_change_likelihood"] = [p[1] for p in projections]
-    df = df.drop(columns=["price_change_projections"])
-
-    df["position"] = df["element_type"].map(POSITION_BY_ELEMENT_TYPE).fillna("Unknown")
-    df["news"] = df["news"].fillna("")
-    return df
-
-
-def build_fixtures_df(fixtures_data: list[dict]) -> pd.DataFrame:
-    df = pd.DataFrame(fixtures_data)[FIXTURE_COLUMNS].copy()
-    df["kickoff_time"] = pd.to_datetime(df["kickoff_time"], utc=True, errors="coerce")
-    df["event"] = pd.to_numeric(df["event"], errors="coerce").astype("Int64")
-    return df
-
-
-def build_player_gameweek_history_df(history_by_player: dict[int, list[dict]]) -> pd.DataFrame:
-    rows = []
-    for player_id, history in history_by_player.items():
-        for row in history:
-            row = dict(row)
-            row["player_id"] = player_id
-            rows.append(row)
-
-    if not rows:
-        df = pd.DataFrame(columns=["player_id", *HISTORY_COLUMNS, "price"])
-        return df.drop(columns=["value", "element"]).rename(
-            columns={"fixture": "fixture_id", "opponent_team": "opponent_team_id"}
-        )
-
-    df = pd.DataFrame(rows).reindex(columns=["player_id", *HISTORY_COLUMNS]).copy()
-    for col in HISTORY_NUMERIC_STRING_COLUMNS:
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
-    df["kickoff_time"] = pd.to_datetime(df["kickoff_time"], utc=True, errors="coerce")
-    df["price"] = df["value"] / 10.0
-    df = df.drop(columns=["value", "element"])
-    df = df.rename(columns={"fixture": "fixture_id", "opponent_team": "opponent_team_id"})
-    return df

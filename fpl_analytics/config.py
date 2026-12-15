@@ -1,8 +1,10 @@
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
-RAW_DIR = DATA_DIR / "raw"
+# Every API response, kept for good (see storage.py). FPL_RAW_DIR moves it.
+RAW_DIR = Path(os.environ.get("FPL_RAW_DIR") or DATA_DIR / "raw")
 LOG_DIR = DATA_DIR / "logs"
 # Held for the whole pipeline run, so a scheduled and a manual refresh never overlap.
 PIPELINE_LOCK_PATH = DATA_DIR / ".pipeline.lock"
@@ -11,9 +13,6 @@ LAST_RUN_PATH = LOG_DIR / "last_run.json"
 EXTERNAL_DIR = DATA_DIR / "external"
 BACKTEST_DIR = DATA_DIR / "backtest"
 DB_PATH = DATA_DIR / "fpl.duckdb"
-# The pipeline builds into this file, then renames it over DB_PATH, so an
-# open dashboard never blocks a refresh and never sees a half-written database.
-TMP_DB_PATH = DATA_DIR / "fpl.duckdb.tmp"
 
 FPL_BASE_URL = "https://fantasy.premierleague.com/api"
 BOOTSTRAP_STATIC_URL = f"{FPL_BASE_URL}/bootstrap-static/"
@@ -72,8 +71,6 @@ RECENT_FORM_MIN_MINUTES = 180
 LEAGUE_AVG_GOALS_FALLBACK = 1.4
 HOME_ADVANTAGE = 1.1
 FIXTURE_HORIZON_GWS = 8
-
-RAW_SNAPSHOTS_TO_KEEP = 3
 
 # Team advisor. Squad rules: 3 players per club at most, 5 saved free
 # transfers at most, 4 points for each extra transfer.

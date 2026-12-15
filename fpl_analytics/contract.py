@@ -42,8 +42,14 @@ def table_names() -> list[str]:
     return list(_contract()["tables"])
 
 
+def view_names() -> list[str]:
+    return list(_contract().get("views", {}))
+
+
 def columns(table: str) -> list[tuple[str, str]]:
-    return [(name, sql_type) for name, sql_type in _contract()["tables"][table]["columns"]]
+    """The columns of a table or a view."""
+    entry = _contract()["tables"].get(table) or _contract()["views"][table]
+    return [(name, sql_type) for name, sql_type in entry["columns"]]
 
 
 def primary_key(table: str) -> list[str]:
@@ -114,7 +120,7 @@ def read_schema_version(conn: duckdb.DuckDBPyConnection) -> int:
 
 
 def check_database(conn: duckdb.DuckDBPyConnection) -> None:
-    """Raise SchemaError if any table in the database differs from the contract."""
+    """Raise SchemaError if any table or view in the database differs from the contract."""
     rows = conn.execute(
         "SELECT table_name, column_name, data_type FROM information_schema.columns "
         "WHERE table_schema = 'main' ORDER BY table_name, ordinal_position"
@@ -123,7 +129,7 @@ def check_database(conn: duckdb.DuckDBPyConnection) -> None:
     for table, name, sql_type in rows:
         actual.setdefault(table, []).append((name, sql_type))
     problems = []
-    for table in table_names():
+    for table in table_names() + view_names():
         if actual.get(table) != columns(table):
             problems.append(f"{table}: expected {columns(table)}, found {actual.get(table)}")
     if problems:

@@ -8,7 +8,9 @@ venv/
 # data
 data/*.duckdb
 data/*.duckdb.tmp
-data/raw/*.json
+# the raw store: every API response, kept for good (fpl_analytics/storage.py)
+data/raw/*
+!data/raw/.gitkeep
 
 # OS
 .DS_Store

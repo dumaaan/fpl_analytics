@@ -35,6 +35,18 @@ class Scoring:
     def from_bootstrap(cls, bootstrap_data: dict) -> "Scoring":
         return cls(bootstrap_data["game_config"]["scoring"])
 
+    @classmethod
+    def from_rules(cls, rules: pd.DataFrame) -> "Scoring":
+        """From stg_scoring_rules rows (rule, position, points); position "ALL"
+        is a rule with one value for every position."""
+        raw: dict = {}
+        for rule, position, points in rules[["rule", "position", "points"]].itertuples(index=False):
+            if position == "ALL":
+                raw[rule] = points
+            else:
+                raw.setdefault(rule, {})[position] = points
+        return cls(raw)
+
     def value(self, event: str, position: str) -> float:
         points = self.raw.get(event, 0)
         if isinstance(points, dict):
