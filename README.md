@@ -113,6 +113,11 @@ GitHub Actions, daily at 09:30 UTC
 the hosted dashboard  <---------+  downloads it, then re-checks every 30 minutes
 ```
 
+Each run first saves every API response to the raw store (see Data). In GitHub
+Actions that store is deleted with the machine after the run, so the raw history
+that is kept is the one on the computer that runs the local daily refresh
+(`poetry run fpl-schedule install`).
+
 The job also runs whenever the pipeline code changes, so new data follows new
 code within minutes. Run it by hand from the repository's Actions tab.
 
@@ -120,7 +125,9 @@ code within minutes. Run it by hand from the repository's Actions tab.
 
 ```bash
 poetry install
-poetry run fpl-pipeline      # build data/fpl.duckdb from the FPL API
+poetry run fpl-pipeline      # fetch from the FPL API, save it, build data/fpl.duckdb
+poetry run fpl-pipeline --from-raw latest    # build again from saved data, no API calls
+poetry run fpl-pipeline --from-raw 2026-12-14 --output /tmp/old.duckdb    # a past day
 poetry run fpl-dashboard     # open the app at localhost:8501
 poetry run pytest
 ```
@@ -164,7 +171,29 @@ that repository states no licence, so keep them for personal use.
 
 ## Data
 
-`data/fpl.duckdb` holds the teams, fixtures and gameweeks, one row per player per
-match, each team's ratings and upcoming fixtures, and one row per player carrying
-every derived metric. Each run replaces the tables in full, because the FPL API
-returns complete current state rather than changes.
+The data moves through three layers:
+
+1. **Raw store** (`data/raw/`): every API response of every run, compressed,
+   never changed and never deleted, in
+   `season=<season>/date=<date>/run=<time>/`. FPL's API gives only the current
+   state, so a price, an injury note or an ownership figure that was not saved
+   on the day is lost. One run is about 0.8 MB, about 300 MB a season. Any run
+   can be built again with `--from-raw`.
+2. **Staging** (`stg_*` tables): the raw JSON as typed tables, built with SQL:
+   teams, gameweeks, fixtures, players, each player's matches, each player's
+   totals for past seasons, and the scoring rules. Every row has its `season`.
+   Player and team `id`s change every season; `code` (and `player_code`) does
+   not, so use it to follow a player or a club across seasons.
+3. **Marts** (in `data/fpl.duckdb`): the player tables, split by how often their
+   data changes. `dim_player` holds who a player is (name, club, position,
+   status). `fct_player_market` holds the daily market (price, ownership,
+   transfers). `fct_player_season` holds season totals and rates, and
+   `fct_player_projection` holds the model's forecasts. `dim_team`,
+   `mart_player_gameweeks` (one row per player per match) and the team tables
+   complete the set. The `mart_players` view joins the player tables into one
+   row per player for the dashboard. The pages add their display text, such as
+   "Doubtful 75%", when they read the data.
+
+Each run rebuilds the database from one raw run, because the FPL API returns
+complete current state rather than changes. History tables can be built later
+from the raw store, starting from its first run.

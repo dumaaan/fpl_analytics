@@ -4,10 +4,18 @@ from pathlib import Path
 
 def run_pipeline() -> None:
     """Entry point for `poetry run fpl-pipeline`."""
+    import argparse
+
     from fpl_analytics.pipeline import PipelineBusy, run
 
+    parser = argparse.ArgumentParser(description="Fetch FPL data into the raw store and build the database.")
+    parser.add_argument("--from-raw", metavar="RUN",
+                        help='Build from a saved raw run, with no API calls: "latest", a date (YYYY-MM-DD) '
+                             "or a run stamp (YYYYMMDDTHHMMSSZ).")
+    parser.add_argument("--output", type=Path, help="Write the database here instead of data/fpl.duckdb.")
+    args = parser.parse_args()
     try:
-        run()
+        run(from_raw=args.from_raw, output=args.output)
     except PipelineBusy as exc:
         print(exc)
         sys.exit(1)

@@ -5,6 +5,7 @@ import pytest
 
 from fpl_analytics import contract
 from fpl_analytics.checks import DataCheckError, check_against_previous, check_tables
+from fpl_analytics.views import create_views
 
 
 def _teams(**overrides) -> pd.DataFrame:
@@ -64,6 +65,9 @@ def test_check_database_finds_a_table_that_drifted():
     conn = duckdb.connect()
     for table in contract.table_names():
         contract.create_table(conn, table)
+    with pytest.raises(contract.SchemaError, match="mart_players"):
+        contract.check_database(conn)  # the view is missing
+    create_views(conn)
     contract.check_database(conn)
     conn.execute("ALTER TABLE stg_teams ALTER strength TYPE DOUBLE")
     with pytest.raises(contract.SchemaError, match="stg_teams"):
@@ -84,7 +88,16 @@ def _tables() -> dict[str, pd.DataFrame]:
         "stg_teams": frame("stg_teams", id=[1, 2]),
         "stg_events": frame("stg_events", id=[1, 2]),
         "stg_fixtures": frame("stg_fixtures", id=[10, 11], team_h=[1, 2], team_a=[2, 1], event=[1, None]),
-        "mart_players": frame("mart_players", id=[100, 101], team=[1, 2]),
+        "stg_players": frame("stg_players", id=[100, 101], team=[1, 2]),
+        "stg_player_gameweeks": frame("stg_player_gameweeks", player_id=[100, 101], fixture_id=[10, 10]),
+        "stg_player_past_seasons": frame("stg_player_past_seasons", player_id=[100], player_code=[5000],
+                                         season_name=["2025/26"]),
+        "stg_scoring_rules": frame("stg_scoring_rules", rule=["assists", "goals_scored"], position=["ALL", "DEF"]),
+        "dim_team": frame("dim_team", id=[1, 2]),
+        "dim_player": frame("dim_player", id=[100, 101], team=[1, 2]),
+        "fct_player_market": frame("fct_player_market", id=[100, 101]),
+        "fct_player_season": frame("fct_player_season", id=[100, 101]),
+        "fct_player_projection": frame("fct_player_projection", id=[100, 101]),
         "mart_player_gameweeks": frame("mart_player_gameweeks", player_id=[100, 101], fixture_id=[10, 10],
                                        team_id=[1, 2]),
         "mart_team_fixture_results": frame("mart_team_fixture_results", fixture_id=[10, 10], team_id=[1, 2]),
@@ -106,20 +119,20 @@ def test_duplicate_keys_fail():
 
 def test_an_empty_key_fails():
     tables = _tables()
-    tables["mart_players"].loc[0, "id"] = None
-    with pytest.raises(DataCheckError, match="mart_players: 1 row.*empty key"):
+    tables["dim_player"].loc[0, "id"] = None
+    with pytest.raises(DataCheckError, match="dim_player: 1 row.*empty key"):
         check_tables(tables)
 
 
 def test_orphan_foreign_keys_fail():
     tables = _tables()
     tables["mart_player_gameweeks"].loc[0, "fixture_id"] = 999
-    tables["mart_players"].loc[1, "team"] = 77
+    tables["dim_player"].loc[1, "team"] = 77
     with pytest.raises(DataCheckError) as err:
         check_tables(tables)
     text = str(err.value)
     assert "mart_player_gameweeks.fixture_id: 1 row(s) not in stg_fixtures.id" in text
-    assert "mart_players.team: 1 row(s) not in stg_teams.id" in text
+    assert "dim_player.team: 1 row(s) not in dim_team.id" in text
 
 
 def test_a_required_table_with_no_rows_fails_but_empty_history_is_allowed():
@@ -127,8 +140,8 @@ def test_a_required_table_with_no_rows_fails_but_empty_history_is_allowed():
     for name in ["mart_player_gameweeks", "mart_team_fixture_results", "mart_team_fixtures"]:
         tables[name] = tables[name].iloc[0:0]
     check_tables(tables)  # before the first match of a season
-    tables["mart_players"] = tables["mart_players"].iloc[0:0]
-    with pytest.raises(DataCheckError, match="mart_players: no rows"):
+    tables["dim_player"] = tables["dim_player"].iloc[0:0]
+    with pytest.raises(DataCheckError, match="dim_player: no rows"):
         check_tables(tables)
 
 

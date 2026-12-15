@@ -10,9 +10,10 @@ from fpl_analytics.config import (
     RECENT_FORM_MIN_MINUTES,
 )
 from fpl_analytics.transform.metrics import per_90, safe_divide, shrunk_rate
+from fpl_analytics.transform.sql import query
 from fpl_analytics.transform.projection import model_inputs, project_fixtures, summarize_projections, xpts_per_90
 from fpl_analytics.transform.scoring import POINT_SOURCES, Scoring, add_points_breakdown
-from fpl_analytics.transform.teams import assign_team_ids, next_fixtures_label
+from fpl_analytics.transform.teams import assign_team_ids
 
 # FPL's own pre-computed per-90 fields get the same small-sample floor as
 # per_90() (they come straight from the API, so they skip that function).
@@ -28,14 +29,10 @@ FPL_NATIVE_PER_90_COLUMNS = [
     "goals_conceded_per_90",
 ]
 
-STATUS_LABELS = {
-    "a": "Available",
-    "d": "Doubtful",
-    "i": "Injured",
-    "s": "Suspended",
-    "u": "Unavailable",
-    "n": "Not in squad",
-}
+# The player tables that build_mart_players' output is split into, in schema.json.
+# team_name and team_short come from dim_team in the mart_players view.
+PLAYER_TABLES = ["dim_player", "fct_player_market", "fct_player_season", "fct_player_projection"]
+FROM_DIM_TEAM = ["team_name", "team_short"]
 
 
 def build_mart_player_gameweeks(
@@ -59,49 +56,57 @@ def attach_team_xg(player_gameweeks: pd.DataFrame, team_results: pd.DataFrame) -
     return df
 
 
+_POINT_SUMS = ",\n    ".join(f"coalesce(sum(pts_{s}), 0) AS pts_{s}" for s in POINT_SOURCES)
+
+_GAMEWEEK_AGGREGATES_SQL = f"""
+WITH pg AS (
+    SELECT *, total_points - pts_appearance AS non_appearance_points FROM player_gameweeks
+),
+all_rows AS (
+    SELECT player_id,
+    count(*) AS team_fixtures,
+    coalesce(sum(expected_goals), 0) AS player_xg_total,
+    coalesce(sum(team_xg), 0) AS team_xg_total,
+    {_POINT_SUMS},
+    coalesce(sum(pts_unexplained), 0) AS pts_unexplained
+    FROM pg GROUP BY player_id
+),
+-- Only matches the player actually played. Rows with 0 minutes would add 0 to
+-- every total but 1 to every count, and halve rates for one missed game.
+played AS (
+    SELECT player_id,
+    count(*) AS games_played,
+    count_if(minutes >= 60) AS games_60,
+    avg(CAST(goals_scored + assists > 0 AS DOUBLE)) AS return_rate,
+    avg(CAST(total_points >= $haul AS DOUBLE)) AS haul_rate,
+    avg(CAST(total_points <= $blank AS DOUBLE)) AS blank_rate,
+    quantile_cont(total_points, 0.9) AS ceiling,
+    stddev_samp(total_points) AS volatility,
+    avg(non_appearance_points) AS avg_non_appearance_points,
+    count_if(defcon_hit) AS defcon_hits,
+    count_if(defcon_near_miss) AS defcon_near_misses
+    FROM pg WHERE minutes > 0 GROUP BY player_id
+),
+recent AS (
+    SELECT player_id,
+    sum(minutes) AS recent_minutes,
+    sum(expected_goal_involvements) AS recent_xgi,
+    sum(total_points) AS points_last_4
+    FROM pg WHERE round > (SELECT max(round) FROM pg) - $recent_gws GROUP BY player_id
+)
+SELECT * EXCLUDE (played.player_id, recent.player_id)
+FROM all_rows
+LEFT JOIN played ON played.player_id = all_rows.player_id
+LEFT JOIN recent ON recent.player_id = all_rows.player_id
+ORDER BY all_rows.player_id
+"""
+
+
 def _gameweek_aggregates(player_gameweeks: pd.DataFrame) -> pd.DataFrame:
-    """Season aggregates that need per-match rows."""
-    pg = player_gameweeks.copy()
-    pg["non_appearance_points"] = pg["total_points"] - pg["pts_appearance"]
-    pg["played_60"] = pg["minutes"] >= 60
-    pg["is_return"] = (pg["goals_scored"] + pg["assists"]) > 0
-    pg["is_haul"] = pg["total_points"] >= HAUL_POINTS
-    pg["is_blank"] = pg["total_points"] <= BLANK_POINTS
-
-    all_rows = pg.groupby("player_id").agg(
-        team_fixtures=("fixture_id", "size"),
-        player_xg_total=("expected_goals", "sum"),
-        team_xg_total=("team_xg", "sum"),
-        **{f"pts_{s}": (f"pts_{s}", "sum") for s in POINT_SOURCES},
-        pts_unexplained=("pts_unexplained", "sum"),
-    )
-
-    # Only matches the player actually played. Rows with 0 minutes would add
-    # 0 to every total but 1 to every count, and halve rates for one missed game.
-    played = pg[pg["minutes"] > 0]
-    played_agg = played.groupby("player_id").agg(
-        games_played=("minutes", "size"),
-        games_60=("played_60", "sum"),
-        return_rate=("is_return", "mean"),
-        haul_rate=("is_haul", "mean"),
-        blank_rate=("is_blank", "mean"),
-        ceiling=("total_points", lambda s: s.quantile(0.9)),
-        volatility=("total_points", "std"),
-        avg_non_appearance_points=("non_appearance_points", "mean"),
-        defcon_hits=("defcon_hit", "sum"),
-        defcon_near_misses=("defcon_near_miss", "sum"),
-        price_last=("price", "last"),
-    )
-
-    last_round = pg["round"].max()
-    recent = pg[pg["round"] > last_round - RECENT_FORM_GWS]
-    recent_agg = recent.groupby("player_id").agg(
-        recent_minutes=("minutes", "sum"),
-        recent_xgi=("expected_goal_involvements", "sum"),
-        points_last_4=("total_points", "sum"),
-    )
-
-    return all_rows.join(played_agg, how="left").join(recent_agg, how="left")
+    """Season aggregates that need per-match rows, one row per player (index player_id)."""
+    sql = (_GAMEWEEK_AGGREGATES_SQL.replace("$haul", str(HAUL_POINTS)).replace("$blank", str(BLANK_POINTS))
+           .replace("$recent_gws", str(RECENT_FORM_GWS)))
+    return query(sql, player_gameweeks=player_gameweeks).set_index("player_id")
 
 
 def build_mart_players(
@@ -165,22 +170,9 @@ def build_mart_players(
     df["recoveries_per_90"] = per_90(df["recoveries"], minutes)
 
     # --- Roles and availability ------------------------------------------
-    def _set_pieces(row: pd.Series) -> str:
-        roles = [
-            ("Pens", row["penalties_order"]),
-            ("Corners", row["corners_and_indirect_freekicks_order"]),
-            ("FKs", row["direct_freekicks_order"]),
-        ]
-        return " · ".join(f"{name} {int(order)}" for name, order in roles if pd.notna(order))
-
-    df["set_pieces"] = df.apply(_set_pieces, axis=1)
     df["is_penalty_taker"] = df["penalties_order"] == 1
-
     chance = df["chance_of_playing_next_round"]
     df["availability"] = np.where(df["status"] == "a", 1.0, (chance / 100).fillna(0.0))
-    df["status_label"] = df["status"].map(STATUS_LABELS).fillna("Unknown")
-    doubtful = (df["status"] != "a") & chance.notna() & (chance > 0)
-    df.loc[doubtful, "status_label"] = df.loc[doubtful, "status_label"] + " " + chance[doubtful].astype(int).astype(str) + "%"
 
     # --- Per-match aggregates ---------------------------------------------
     if not player_gameweeks.empty:
@@ -193,7 +185,7 @@ def build_mart_players(
     for col in count_cols:
         df[col] = df[col].fillna(0) if col in df else 0.0
     for col in ["return_rate", "haul_rate", "blank_rate", "ceiling", "volatility", "avg_non_appearance_points",
-                "player_xg_total", "team_xg_total", "recent_minutes", "recent_xgi", "points_last_4", "price_last"]:
+                "player_xg_total", "team_xg_total", "recent_minutes", "recent_xgi", "points_last_4"]:
         if col not in df:
             df[col] = np.nan
 
@@ -241,10 +233,27 @@ def build_mart_players(
     per_fixture = project_fixtures(inputs, by_id["team"], by_id["availability"], upcoming_fixtures, team_ratings,
                                    scoring)
     df = df.join(summarize_projections(per_fixture, inputs, first_event), on="id")
+    return df.drop(columns=["avg_non_appearance_points"])
 
-    if not upcoming_fixtures.empty:
-        df["next_fixtures"] = df["team"].map(next_fixtures_label(upcoming_fixtures)).fillna("")
-    else:
-        df["next_fixtures"] = ""
 
-    return df.drop(columns=["avg_non_appearance_points", "price_last"])
+def split_player_mart(players: pd.DataFrame, season: str) -> dict[str, pd.DataFrame]:
+    """Split build_mart_players' one wide frame into the player tables of the
+    contract. Every column must land in exactly one table (id in all of them),
+    so a new metric cannot be dropped without notice."""
+    from fpl_analytics import contract
+
+    tables, placed = {}, {"id", *FROM_DIM_TEAM}
+    for table in PLAYER_TABLES:
+        names = [name for name, _ in contract.columns(table) if name != "season"]
+        missing = [name for name in names if name not in players.columns]
+        if missing:
+            raise contract.SchemaError(f"{table} needs columns that build_mart_players does not make: {missing}")
+        tables[table] = players[names].assign(season=season)
+        placed.update(names)
+    unplaced = [c for c in players.columns if c not in placed]
+    if unplaced:
+        raise contract.SchemaError(
+            f"build_mart_players makes columns that no player table holds: {unplaced}. "
+            "Add them to a table in schema.json and add 1 to its version."
+        )
+    return tables

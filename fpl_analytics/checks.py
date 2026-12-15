@@ -12,15 +12,23 @@ from fpl_analytics import contract
 # Tables that must have rows in every run. The others can be empty: before the
 # first match there is no gameweek history, and after the last gameweek there
 # are no upcoming fixtures.
-REQUIRED_NON_EMPTY = ["stg_teams", "stg_events", "stg_fixtures", "mart_players"]
+REQUIRED_NON_EMPTY = ["stg_teams", "stg_events", "stg_fixtures", "stg_players", "stg_scoring_rules",
+                      "dim_team", "dim_player", "fct_player_market", "fct_player_season", "fct_player_projection"]
 
 # Foreign keys: (table, columns) -> (parent table, parent columns).
 FOREIGN_KEYS = [
+    ("stg_players", ["team"], "stg_teams", ["id"]),
+    ("stg_player_gameweeks", ["player_id"], "stg_players", ["id"]),
+    ("stg_player_gameweeks", ["fixture_id"], "stg_fixtures", ["id"]),
+    ("stg_player_past_seasons", ["player_id"], "stg_players", ["id"]),
     ("stg_fixtures", ["team_h"], "stg_teams", ["id"]),
     ("stg_fixtures", ["team_a"], "stg_teams", ["id"]),
     ("stg_fixtures", ["event"], "stg_events", ["id"]),
-    ("mart_players", ["team"], "stg_teams", ["id"]),
-    ("mart_player_gameweeks", ["player_id"], "mart_players", ["id"]),
+    ("dim_player", ["team"], "dim_team", ["id"]),
+    ("fct_player_market", ["id"], "dim_player", ["id"]),
+    ("fct_player_season", ["id"], "dim_player", ["id"]),
+    ("fct_player_projection", ["id"], "dim_player", ["id"]),
+    ("mart_player_gameweeks", ["player_id"], "dim_player", ["id"]),
     ("mart_player_gameweeks", ["fixture_id"], "stg_fixtures", ["id"]),
     ("mart_player_gameweeks", ["team_id"], "stg_teams", ["id"]),
     ("mart_team_fixture_results", ["fixture_id"], "stg_fixtures", ["id"]),
@@ -77,13 +85,13 @@ def _foreign_key_problems(tables: dict[str, pd.DataFrame]) -> list[str]:
     return problems
 
 
-def check_staging(tables: dict[str, pd.DataFrame], keys: dict[str, list[str]]) -> None:
-    """Unique, non-empty keys in the staging data, before the marts are built.
+def check_staging(tables: dict[str, pd.DataFrame]) -> None:
+    """Unique, non-empty keys in the staging tables, before the marts are built.
     The transforms assume unique keys: a duplicate fixture would fail there
     with an unclear pandas error, or double a player's points."""
     problems = []
     for name, df in tables.items():
-        problems += _key_problems(name, df, keys.get(name))
+        problems += _key_problems(name, df)
     if problems:
         raise DataCheckError(problems)
 

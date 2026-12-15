@@ -71,41 +71,39 @@ def test_gives_up_after_the_last_retry():
     assert http.calls == 4
 
 
-@pytest.fixture
-def saved(monkeypatch):
-    saves = []
-    monkeypatch.setattr(player_history, "save_raw_json", lambda name, data: saves.append((name, data)))
-    return saves
-
-
-def test_a_player_that_fails_once_is_fetched_again(saved):
+def test_a_player_that_fails_once_is_fetched_again():
     calls = {}
 
     def flaky(pid):
         calls[pid] = calls.get(pid, 0) + 1
         if pid == 2 and calls[pid] == 1:
             raise requests.HTTPError("429")
-        return [{"round": 1, "element": pid}]
+        return {"history": [{"round": 1, "element": pid}], "history_past": []}
 
     result = fetch_all_player_history([1, 2, 3], fetch_one=flaky, max_workers=2)
     assert sorted(result) == [1, 2, 3] and calls[2] == 2
-    assert len(saved) == 1 and sorted(saved[0][1]) == ["1", "2", "3"]
+    assert result[2]["history"] == [{"round": 1, "element": 2}]
 
 
-def test_a_player_that_keeps_failing_stops_the_run(saved):
+def test_a_player_that_keeps_failing_stops_the_run():
     def broken(pid):
         if pid == 2:
             raise requests.HTTPError("429 Too Many Requests")
-        return []
+        return {"history": []}
 
     with pytest.raises(IncompleteFetchError) as err:
         fetch_all_player_history([1, 2, 3], fetch_one=broken, max_workers=2)
     assert list(err.value.failures) == [2]
     assert "1 of 3 players" in str(err.value)
-    assert saved == []  # a partial snapshot is not saved
 
 
-def test_a_response_without_history_is_a_failure(monkeypatch, saved):
+def test_the_whole_response_is_kept(monkeypatch):
+    response = {"history": [], "history_past": [{"season_name": "2025/26"}], "fixtures": []}
+    monkeypatch.setattr(player_history, "fetch_json", lambda url: response)
+    assert fetch_all_player_history([1], max_workers=1) == {1: response}
+
+
+def test_a_response_without_history_is_a_failure(monkeypatch):
     monkeypatch.setattr(player_history, "fetch_json", lambda url: {"fixtures": []})
     with pytest.raises(IncompleteFetchError):
         fetch_all_player_history([1], max_workers=1)

@@ -2,6 +2,7 @@ import duckdb
 import pandas as pd
 import streamlit as st
 
+from dashboard.labels import add_display_columns
 from fpl_analytics.config import DB_PATH
 from fpl_analytics.contract import read_schema_version
 
@@ -27,7 +28,9 @@ def _read(sql: str, params: list | None = None) -> pd.DataFrame:
 
 @st.cache_data(ttl=3600)
 def _players(version: float) -> pd.DataFrame:
-    return _read("SELECT * FROM mart_players")
+    """One row per player (the mart_players view), with the text the pages show."""
+    players = _read("SELECT * FROM mart_players")
+    return add_display_columns(players, _team_fixtures(version))
 
 
 @st.cache_data(ttl=3600)

@@ -5,15 +5,12 @@ fixture_id, round, team_id, position, minutes, starts, xG/xA/xGC, saves,
 bonus, cards, defensive_contribution, total_points, price, selected).
 """
 
-import glob
-import json
 from dataclasses import dataclass
-from pathlib import Path
 
 import duckdb
 import pandas as pd
 
-from fpl_analytics.config import DB_PATH, EXTERNAL_DIR, RAW_DIR
+from fpl_analytics.config import DB_PATH, EXTERNAL_DIR
 from fpl_analytics.transform.scoring import Scoring
 from fpl_analytics.transform.teams import assign_team_ids
 
@@ -36,11 +33,16 @@ def _last_complete_gw(fixtures: pd.DataFrame) -> int:
 
 
 def current_scoring() -> Scoring:
-    """Scoring rules from the newest bootstrap-static snapshot in data/raw."""
-    paths = sorted(glob.glob(str(RAW_DIR / "*_bootstrap_static.json")))
-    if not paths:
-        raise FileNotFoundError("No bootstrap-static snapshot in data/raw. Run `poetry run fpl-pipeline` first.")
-    return Scoring.from_bootstrap(json.loads(Path(paths[-1]).read_text()))
+    """This season's scoring rules, from stg_scoring_rules in the database."""
+    if not DB_PATH.exists():
+        raise FileNotFoundError(f"{DB_PATH} does not exist. Run `poetry run fpl-pipeline` first.")
+    with duckdb.connect(str(DB_PATH), read_only=True) as conn:
+        try:
+            rules = conn.execute("SELECT rule, position, points FROM stg_scoring_rules").fetchdf()
+        except duckdb.CatalogException:
+            raise FileNotFoundError("The database has no stg_scoring_rules table. "
+                                    "Run `poetry run fpl-pipeline` to rebuild it.") from None
+    return Scoring.from_rules(rules)
 
 
 def load_external_season(name: str, scoring: Scoring | None = None) -> Season:

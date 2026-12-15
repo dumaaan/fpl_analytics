@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 
+from fpl_analytics.transform.sql import query
 from fpl_analytics.config import (
     FIXTURE_HORIZON_GWS,
     HOME_ADVANTAGE,
@@ -18,41 +19,33 @@ def assign_team_ids(history: pd.DataFrame, fixtures: pd.DataFrame) -> pd.Series:
     return pd.Series(np.where(history["was_home"].astype(bool), team_h, team_a), index=history.index)
 
 
+_TEAM_FIXTURE_RESULTS_SQL = """
+WITH team_xg AS (
+    SELECT fixture_id, team_id, sum(expected_goals) AS xg FROM player_gameweeks GROUP BY fixture_id, team_id
+),
+finished AS (SELECT * FROM fixtures WHERE CAST(finished AS BOOLEAN)),
+sides AS (
+    SELECT id AS fixture_id, event, team_h AS team_id, team_a AS opponent_id, true AS is_home,
+           team_h_score AS goals_for, team_a_score AS goals_against FROM finished
+    UNION ALL
+    SELECT id, event, team_a, team_h, false, team_a_score, team_h_score FROM finished
+)
+SELECT s.fixture_id, s.event, s.team_id, s.opponent_id, s.is_home,
+       own.xg AS xg, opp.xg AS xgc, s.goals_for, s.goals_against
+FROM sides s
+LEFT JOIN team_xg own ON own.fixture_id = s.fixture_id AND own.team_id = s.team_id
+LEFT JOIN team_xg opp ON opp.fixture_id = s.fixture_id AND opp.team_id = s.opponent_id
+ORDER BY NOT s.is_home, s.fixture_id
+"""
+
+
 def build_team_fixture_results(player_gameweeks: pd.DataFrame, fixtures: pd.DataFrame) -> pd.DataFrame:
     """One row per team per finished fixture: team xG (sum of its players' xG),
     xG conceded (the opponent's xG), and actual goals."""
     columns = ["fixture_id", "event", "team_id", "opponent_id", "is_home", "xg", "xgc", "goals_for", "goals_against"]
-    finished = fixtures[fixtures["finished"].astype(bool)]
-    if player_gameweeks.empty or finished.empty:
+    if player_gameweeks.empty or not fixtures["finished"].astype(bool).any():
         return pd.DataFrame(columns=columns)
-
-    team_xg = player_gameweeks.groupby(["fixture_id", "team_id"], as_index=False)["expected_goals"].sum()
-    xg_lookup = team_xg.set_index(["fixture_id", "team_id"])["expected_goals"]
-
-    sides = []
-    for is_home, team_col, opp_col, gf_col, ga_col in [
-        (True, "team_h", "team_a", "team_h_score", "team_a_score"),
-        (False, "team_a", "team_h", "team_a_score", "team_h_score"),
-    ]:
-        side = pd.DataFrame(
-            {
-                "fixture_id": finished["id"],
-                "event": finished["event"],
-                "team_id": finished[team_col],
-                "opponent_id": finished[opp_col],
-                "is_home": is_home,
-                "goals_for": finished[gf_col],
-                "goals_against": finished[ga_col],
-            }
-        )
-        sides.append(side)
-    results = pd.concat(sides, ignore_index=True)
-
-    keys = list(zip(results["fixture_id"], results["team_id"]))
-    opp_keys = list(zip(results["fixture_id"], results["opponent_id"]))
-    results["xg"] = xg_lookup.reindex(keys).to_numpy()
-    results["xgc"] = xg_lookup.reindex(opp_keys).to_numpy()
-    return results[columns]
+    return query(_TEAM_FIXTURE_RESULTS_SQL, player_gameweeks=player_gameweeks, fixtures=fixtures)[columns]
 
 
 def _strength_indices(teams: pd.DataFrame, fixtures: pd.DataFrame | None) -> tuple[pd.Series, pd.Series]:
