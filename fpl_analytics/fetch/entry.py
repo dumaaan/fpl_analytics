@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from fpl_analytics.config import ENTRY_HISTORY_URL, ENTRY_PICKS_URL, ENTRY_TRANSFERS_URL, ENTRY_URL
+from fpl_analytics.api import ENTRY_HISTORY_URL, ENTRY_PICKS_URL, ENTRY_TRANSFERS_URL, ENTRY_URL
 from fpl_analytics.fetch.client import fetch_json
 
 

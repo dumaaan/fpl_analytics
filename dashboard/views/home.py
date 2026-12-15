@@ -4,7 +4,7 @@ import streamlit as st
 from dashboard.catalog import METRICS, POSITION_NAMES
 from dashboard.common import POSITIONS, apply_filters, format_utc, load_players_or_stop
 from dashboard.queries import get_events
-from fpl_analytics.config import MIN_MINUTES_FOR_PER_90
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90
 
 PLAYER_PAGE = "views/player.py"
 

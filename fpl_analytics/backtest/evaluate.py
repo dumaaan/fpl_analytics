@@ -5,7 +5,7 @@ import pandas as pd
 
 from fpl_analytics.backtest.data import Season
 from fpl_analytics.backtest.projectors import PROJECTORS, as_of
-from fpl_analytics.config import MIN_MINUTES_FOR_PER_90
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90
 
 EARLY_SEASON_LAST_GW = 10
 

@@ -1,4 +1,4 @@
-from fpl_analytics.config import FIXTURES_URL
+from fpl_analytics.api import FIXTURES_URL
 from fpl_analytics.fetch.client import fetch_json
 
 

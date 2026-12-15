@@ -17,7 +17,8 @@ from fpl_analytics.backtest.evaluate import (
 )
 from fpl_analytics.backtest.projectors import PROJECTORS
 from fpl_analytics.backtest.replay import replay
-from fpl_analytics.config import BACKTEST_DIR, MIN_MINUTES_FOR_PER_90
+from fpl_analytics.paths import BACKTEST_DIR
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90
 
 MIN_REPLAY_GWS = 6
 COLUMN_NOTES = {

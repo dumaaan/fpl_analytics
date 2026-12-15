@@ -1,8 +1,11 @@
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable
 
-from fpl_analytics.config import ELEMENT_SUMMARY_URL, PLAYER_HISTORY_MAX_WORKERS
+from fpl_analytics.api import ELEMENT_SUMMARY_URL, PLAYER_HISTORY_MAX_WORKERS
 from fpl_analytics.fetch.client import fetch_json
+
+log = logging.getLogger(__name__)
 
 
 class IncompleteFetchError(RuntimeError):
@@ -51,10 +54,10 @@ def fetch_all_player_history(
                 failures[player_id] = f"{type(exc).__name__}: {exc}"
             completed += 1
             if completed % 50 == 0 or completed == total:
-                print(f"  Fetched player history: {completed}/{total}")
+                log.debug("Fetched %d/%d players", completed, total)
 
     if failures:
-        print(f"  Trying {len(failures)} failed player(s) again, one at a time...")
+        log.warning("Trying %d failed player(s) again, one at a time", len(failures))
         for player_id in sorted(failures):
             try:
                 history_by_player[player_id] = fetch_one(player_id)

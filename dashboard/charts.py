@@ -1,7 +1,7 @@
 import altair as alt
 import pandas as pd
 
-from fpl_analytics.config import MIN_MINUTES_FOR_PER_90
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90
 from fpl_analytics.transform.scoring import POINT_SOURCES
 
 # Colour is a code, never decoration (Aicher's rule for Munich 1972). Three

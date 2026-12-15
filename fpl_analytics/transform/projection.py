@@ -22,12 +22,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from fpl_analytics.config import (
-    MIN_MINUTES_FOR_PER_90,
-    OUTFIELD_POSITIONS,
-    SAVES_PER_SAVE_POINT,
-    SHRINK_PRIOR_GAMES,
-)
+from fpl_analytics.rules import OUTFIELD_POSITIONS, SAVES_PER_SAVE_POINT
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90, SHRINK_PRIOR_GAMES
 from fpl_analytics.transform.metrics import safe_divide
 from fpl_analytics.transform.scoring import Scoring, defcon_threshold
 

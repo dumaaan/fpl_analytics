@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write  # upload the database to the data-latest release
+  contents: write  # upload the database (data-latest) and the raw runs (raw-YYYY-MM) to releases
 
 jobs:
   refresh:
@@ -51,19 +51,20 @@ jobs:
           gh release download data-latest --pattern fpl.duckdb --dir data --clobber \
             || echo "No published database yet: starting a new refresh log."
 
-      - name: Build the database from the FPL API
+      - name: Fetch from the FPL API and build the database
         run: python -m fpl_analytics.pipeline
 
-      - name: Publish it for the hosted dashboard
+      # This machine is deleted after the job, so the raw run it fetched is
+      # uploaded to the release for its month (raw-YYYY-MM). It runs even when
+      # a data check failed after the fetch: the responses are still worth
+      # keeping. With no new run on disk it uploads nothing.
+      - name: Archive the raw API responses
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m fpl_analytics.archive push
+
+      - name: Publish the database for the hosted dashboard
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -m fpl_analytics.publish
-
-      - name: Keep the log if the run failed
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: refresh-logs
-          path: data/logs/
-          if-no-files-found: ignore
-          retention-days: 7

@@ -24,7 +24,7 @@ from fpl_analytics.advisor import (
 from fpl_analytics.backtest.data import Season
 from fpl_analytics.backtest.projectors import as_of, model_projector
 from fpl_analytics.transform.projection import DEFAULT_SETTINGS, ModelSettings
-from fpl_analytics.config import MAX_FREE_TRANSFERS, MAX_PLAYERS_PER_TEAM
+from fpl_analytics.rules import MAX_FREE_TRANSFERS, MAX_PLAYERS_PER_TEAM
 
 SQUAD_SHAPE = {"GK": 2, "DEF": 5, "MID": 5, "FWD": 3}
 STARTING_BUDGET = 1000  # £100.0m in tenths

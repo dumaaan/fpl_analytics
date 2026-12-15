@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from fpl_analytics.transform.sql import query
-from fpl_analytics.config import (
+from fpl_analytics.settings import (
     FIXTURE_HORIZON_GWS,
     HOME_ADVANTAGE,
     LEAGUE_AVG_GOALS_FALLBACK,

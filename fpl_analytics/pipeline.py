@@ -1,4 +1,5 @@
 import fcntl
+import logging
 import os
 import subprocess
 import uuid
@@ -9,8 +10,9 @@ from pathlib import Path
 
 from fpl_analytics import contract
 from fpl_analytics.checks import check_against_previous, check_staging, check_tables
-from fpl_analytics.config import DATA_DIR, DB_PATH, PIPELINE_LOCK_PATH, PROJECT_ROOT, RAW_DIR
+from fpl_analytics.paths import DATA_DIR, DB_PATH, PIPELINE_LOCK_PATH, PROJECT_ROOT, RAW_DIR
 from fpl_analytics.db import append_refresh_log, create_refresh_log, get_connection
+from fpl_analytics.logs import step
 from fpl_analytics.fetch.bootstrap import fetch_bootstrap_static
 from fpl_analytics.fetch.fixtures import fetch_fixtures
 from fpl_analytics.fetch.player_history import fetch_all_player_history
@@ -37,6 +39,8 @@ from fpl_analytics.transform.teams import (
     build_team_ratings,
     build_upcoming_team_fixtures,
 )
+
+log = logging.getLogger(__name__)
 
 
 class PipelineBusy(RuntimeError):
@@ -84,23 +88,23 @@ def code_version() -> str | None:
 
 def fetch_to_raw(store: RawStore, started: datetime) -> RawRun:
     """Fetch every source and save it as one complete raw run."""
-    print("Fetching bootstrap-static (players, teams, gameweeks, scoring)...")
-    bootstrap = fetch_bootstrap_static()
+    with step(log, "Fetching bootstrap-static (players, teams, gameweeks, scoring)"):
+        bootstrap = fetch_bootstrap_static()
     writer = store.begin_run(season_of(bootstrap["events"]), started, unique=True)
     try:
         writer.put_json(BOOTSTRAP, bootstrap)
-        print("Fetching fixtures...")
-        fixtures = fetch_fixtures()
+        with step(log, "Fetching fixtures"):
+            fixtures = fetch_fixtures()
         writer.put_json(FIXTURES, fixtures)
         player_ids = [element["id"] for element in bootstrap["elements"]]
-        print(f"Fetching element-summary for {len(player_ids)} players...")
-        summaries = fetch_all_player_history(player_ids)
+        with step(log, f"Fetching element-summary for {len(player_ids)} players"):
+            summaries = fetch_all_player_history(player_ids)
         writer.put_jsonl(ELEMENT_SUMMARY, ({"player_id": pid, "response": summaries[pid]} for pid in sorted(summaries)))
         run = writer.commit(source="api", players=len(player_ids), fixtures=len(fixtures))
     except BaseException:
         writer.abort()
         raise
-    print(f"  Saved raw run {run.stamp} ({run.season}) to {run.path}")
+    log.info("Saved raw run %s (%s) to %s", run.stamp, run.season, run.path)
     return run
 
 
@@ -108,14 +112,14 @@ def _run(from_raw: str | None = None, output: Path | None = None) -> None:
     started = datetime.now(timezone.utc)
     store = RawStore(RAW_DIR)
     if import_legacy_snapshots(store, RAW_DIR):
-        print("  Moved the old raw snapshots into the raw store.")
+        log.info("Moved the old raw snapshots into the raw store.")
 
     if from_raw:
         run = store.find(from_raw)
         if output is None and run.stamp != store.find("latest").stamp:
             raise ValueError(f"Raw run {run.stamp} is not the latest. Give --output, so it cannot "
                              "replace the current database with older data.")
-        print(f"Building from raw run {run.stamp} ({run.season}), no API calls.")
+        log.info("Building from raw run %s (%s), no API calls.", run.stamp, run.season)
     else:
         run = fetch_to_raw(store, started)
 
@@ -126,14 +130,15 @@ def _run(from_raw: str | None = None, output: Path | None = None) -> None:
     conn = get_connection(tmp_path)
     try:
         conn.execute("SET TimeZone = 'UTC'")
-        print("Building staging tables from the raw files...")
-        build_staging(conn, run)
+        with step(log, "Building staging tables from the raw files"):
+            build_staging(conn, run)
         staging = {table: read_table(conn, table) for table in STAGING_TABLES}
         check_staging(staging)
-        print(f"  {len(staging['stg_teams'])} teams, {len(staging['stg_players'])} players, "
-              f"{len(staging['stg_fixtures'])} fixtures, {len(staging['stg_player_gameweeks'])} player-gameweek rows")
+        log.info("Staging: %d teams, %d players, %d fixtures, %d player-gameweek rows",
+                 len(staging["stg_teams"]), len(staging["stg_players"]), len(staging["stg_fixtures"]),
+                 len(staging["stg_player_gameweeks"]))
 
-        print("Building marts...")
+        log.info("Building marts...")
         teams_df, events_df, fixtures_df = staging["stg_teams"], staging["stg_events"], staging["stg_fixtures"]
         players_raw_df, history_df = staging["stg_players"], staging["stg_player_gameweeks"]
         scoring = Scoring.from_rules(staging["stg_scoring_rules"])
@@ -156,12 +161,10 @@ def _run(from_raw: str | None = None, output: Path | None = None) -> None:
 
         unexplained = int(player_gameweeks_df["pts_unexplained"].abs().gt(0).sum())
         if unexplained:
-            print(
-                f"  Warning: {unexplained} player-gameweek rows have points the scoring "
-                "rules do not explain. Check game_config.scoring for a rule change."
-            )
+            log.warning("%d player-gameweek rows have points the scoring rules do not explain. "
+                        "Check game_config.scoring for a rule change.", unexplained)
 
-        print("Checking the data...")
+        log.info("Checking the data...")
         check_tables({**staging, **marts})
         counts = {
             "team_count": len(teams_df),
@@ -170,7 +173,7 @@ def _run(from_raw: str | None = None, output: Path | None = None) -> None:
             "history_row_count": len(history_df),
         }
 
-        print("Loading marts into DuckDB...")
+        log.info("Loading marts into DuckDB...")
         for name, df in marts.items():
             contract.load_table(conn, name, df)
         create_views(conn)
@@ -201,11 +204,12 @@ def _run(from_raw: str | None = None, output: Path | None = None) -> None:
 
     # Atomic swap: readers see either the old database or the new one.
     os.replace(tmp_path, target)
-    print(
-        f"Done. {counts['team_count']} teams, {counts['fixture_count']} fixtures, "
-        f"{counts['player_count']} players, {counts['history_row_count']} player-gameweek rows -> {target}"
-    )
+    log.info("Done in %.0f s. %d teams, %d fixtures, %d players, %d player-gameweek rows -> %s",
+             (datetime.now(timezone.utc) - started).total_seconds(), counts["team_count"],
+             counts["fixture_count"], counts["player_count"], counts["history_row_count"], target)
 
 
-if __name__ == "__main__":
-    run()
+if __name__ == "__main__":  # the same options and logging as `fpl-pipeline`
+    from fpl_analytics.cli import run_pipeline
+
+    run_pipeline()

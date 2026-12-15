@@ -1,4 +1,4 @@
-from fpl_analytics.config import BOOTSTRAP_STATIC_URL
+from fpl_analytics.api import BOOTSTRAP_STATIC_URL
 from fpl_analytics.fetch.client import fetch_json
 
 

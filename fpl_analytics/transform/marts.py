@@ -1,11 +1,11 @@
 import numpy as np
 import pandas as pd
 
-from fpl_analytics.config import (
+from fpl_analytics.rules import OUTFIELD_POSITIONS
+from fpl_analytics.settings import (
     BLANK_POINTS,
     HAUL_POINTS,
     MIN_MINUTES_FOR_PER_90,
-    OUTFIELD_POSITIONS,
     RECENT_FORM_GWS,
     RECENT_FORM_MIN_MINUTES,
 )

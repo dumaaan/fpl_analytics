@@ -1,9 +1,43 @@
-# Runtime dependencies for Streamlit Community Cloud and GitHub Actions.
-# Local development uses Poetry (pyproject.toml); keep the two in step.
+# Exact runtime versions for Streamlit Community Cloud and GitHub Actions.
+# Generated from poetry.lock; do not edit by hand. After changing dependencies:
+#   poetry lock && poetry export --only main --without-hashes -f requirements.txt -o requirements.txt
+# (then put this header back). tests/test_dependencies.py checks it matches the lock.
 
-duckdb>=2.0,<3.0
-pandas>=2.2.0
-numpy>=1.26.0
-requests>=2.32.0
-streamlit>=1.38.0
-altair>=5.3.0
+altair==6.2.2 ; python_version >= "3.11" and python_version < "4.0"
+anyio==4.15.1 ; python_version >= "3.11" and python_version < "4.0"
+attrs==26.1.0 ; python_version >= "3.11" and python_version < "4.0"
+certifi==2026.7.22 ; python_version >= "3.11" and python_version < "4.0"
+charset-normalizer==3.5.1 ; python_version >= "3.11" and python_version < "4.0"
+click==8.5.0 ; python_version >= "3.11" and python_version < "4.0"
+duckdb==2.0.1 ; python_version >= "3.11" and python_version < "4.0"
+h11==0.16.0 ; python_version >= "3.11" and python_version < "4.0"
+httptools==0.8.0 ; python_version >= "3.11" and python_version < "4.0"
+idna==3.19 ; python_version >= "3.11" and python_version < "4.0"
+itsdangerous==2.2.0 ; python_version >= "3.11" and python_version < "4.0"
+jinja2==3.1.6 ; python_version >= "3.11" and python_version < "4.0"
+jsonschema-specifications==2025.9.1 ; python_version >= "3.11" and python_version < "4.0"
+jsonschema==4.26.0 ; python_version >= "3.11" and python_version < "4.0"
+markupsafe==3.0.3 ; python_version >= "3.11" and python_version < "4.0"
+narwhals==2.26.0 ; python_version >= "3.11" and python_version < "4.0"
+numpy==2.4.6 ; python_version >= "3.11" and python_version < "4.0"
+packaging==26.3 ; python_version >= "3.11" and python_version < "4.0"
+pandas==3.0.5 ; python_version >= "3.11" and python_version < "4.0"
+pillow==12.3.0 ; python_version >= "3.11" and python_version < "4.0"
+protobuf==7.36.1 ; python_version >= "3.11" and python_version < "4.0"
+pyarrow==25.0.1 ; python_version >= "3.11" and python_version < "4.0"
+pydeck==0.9.3 ; python_version >= "3.11" and python_version < "4.0"
+python-dateutil==2.9.0.post0 ; python_version >= "3.11" and python_version < "4.0"
+python-multipart==0.0.32 ; python_version >= "3.11" and python_version < "4.0"
+referencing==0.37.0 ; python_version >= "3.11" and python_version < "4.0"
+requests==2.34.2 ; python_version >= "3.11" and python_version < "4.0"
+rpds-py==2026.6.3 ; python_version >= "3.11" and python_version < "4.0"
+six==1.17.0 ; python_version >= "3.11" and python_version < "4.0"
+starlette==1.6.0 ; python_version >= "3.11" and python_version < "4.0"
+streamlit==1.63.0 ; python_version >= "3.11" and python_version < "4.0"
+toml==0.10.2 ; python_version >= "3.11" and python_version < "4.0"
+typing-extensions==4.16.0 ; python_version >= "3.11" and python_version < "4.0"
+tzdata==2026.4 ; python_version >= "3.11" and python_version < "4.0" and (sys_platform == "win32" or sys_platform == "emscripten")
+urllib3==2.7.0 ; python_version >= "3.11" and python_version < "4.0"
+uvicorn==0.52.4 ; python_version >= "3.11" and python_version < "4.0"
+watchdog==6.0.0 ; python_version >= "3.11" and python_version < "4.0" and platform_system != "Darwin"
+websockets==16.1.1 ; python_version >= "3.11" and python_version < "4.0"

@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
-from fpl_analytics.config import RAW_DIR
+from fpl_analytics.paths import RAW_DIR
 
 BOOTSTRAP = "bootstrap_static.json.gz"
 FIXTURES = "fixtures.json.gz"

@@ -16,7 +16,7 @@ import duckdb
 import pandas as pd
 
 from fpl_analytics import contract
-from fpl_analytics.config import POSITION_BY_ELEMENT_TYPE
+from fpl_analytics.rules import POSITION_BY_ELEMENT_TYPE
 from fpl_analytics.storage import BOOTSTRAP, ELEMENT_SUMMARY, FIXTURES, RawRun
 
 STAGING_TABLES = [

@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from fpl_analytics.config import MIN_MINUTES_FOR_PER_90, SHRINK_PRIOR_GAMES
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90, SHRINK_PRIOR_GAMES
 
 
 def per_90(stat: pd.Series, minutes: pd.Series) -> pd.Series:

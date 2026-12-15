@@ -1,13 +1,13 @@
 import numpy as np
 import pandas as pd
 
-from fpl_analytics.config import (
-    DEFCON_NEAR_MISS_WINDOW,
+from fpl_analytics.rules import (
     DEFCON_THRESHOLDS,
     GOALS_CONCEDED_PER_DEDUCTION,
     SAVES_PER_SAVE_POINT,
     SCORING_POSITION_KEYS,
 )
+from fpl_analytics.settings import DEFCON_NEAR_MISS_WINDOW
 
 # Where a player's points come from. Fixed order: dashboard colors follow it.
 POINT_SOURCES = [

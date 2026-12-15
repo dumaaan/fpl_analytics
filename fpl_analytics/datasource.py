@@ -15,7 +15,7 @@ from pathlib import Path
 
 import requests
 
-from fpl_analytics.config import DATA_DIR, DB_PATH
+from fpl_analytics.paths import DATA_DIR, DB_PATH
 
 # A downloaded copy is reused for this long before we ask the server again.
 DOWNLOAD_TTL_SECONDS = 30 * 60
