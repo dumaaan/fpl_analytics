@@ -23,5 +23,6 @@ jobs:
       - name: Install the locked versions
         run: pip install -r requirements-dev.txt
 
-      - name: Run the tests (no network: the pipeline tests use a saved sample)
+      # No network needed: the pipeline tests use a saved sample of API data.
+      - name: Run the tests
         run: python -m pytest -q
