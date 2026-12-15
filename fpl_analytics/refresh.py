@@ -23,6 +23,7 @@ from fpl_analytics.config import (
     REFRESH_RETRY_MINUTES,
     STALE_DATA_HOURS,
 )
+from fpl_analytics.contract import SchemaError
 from fpl_analytics.pipeline import PipelineBusy
 
 
@@ -119,6 +120,9 @@ def run_refresh(
                 except Exception as exc:  # noqa: BLE001 - log, retry, then report
                     traceback.print_exc()
                     record.update(status="failed", error=f"{type(exc).__name__}: {exc}"[:500])
+                    if isinstance(exc, SchemaError):
+                        print("Not trying again: the code and schema.json disagree, and a retry cannot fix that.")
+                        break
                     if attempt < attempts:
                         print(f"Trying again in {retry_minutes:g} minutes.")
                         tee.flush()

@@ -3,6 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from fpl_analytics.config import DB_PATH
+from fpl_analytics.contract import read_schema_version
 
 
 def _db_version() -> float:
@@ -50,6 +51,14 @@ def _events(version: float) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=3600)
+def _schema_version(version: float) -> int:
+    if not DB_PATH.exists():
+        return 0
+    with duckdb.connect(str(DB_PATH), read_only=True) as conn:
+        return read_schema_version(conn)
+
+
+@st.cache_data(ttl=3600)
 def _last_refresh(version: float) -> pd.Timestamp | None:
     df = _read("SELECT refreshed_at FROM data_refresh_log ORDER BY refreshed_at DESC LIMIT 1")
     return None if df.empty else df.iloc[0]["refreshed_at"]
@@ -84,3 +93,8 @@ def get_events() -> pd.DataFrame:
 
 def get_last_refresh() -> pd.Timestamp | None:
     return _last_refresh(_db_version())
+
+
+def get_schema_version() -> int:
+    """The contract version the database was built with; 0 before the contract."""
+    return _schema_version(_db_version())

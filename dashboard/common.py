@@ -2,8 +2,9 @@ import pandas as pd
 import streamlit as st
 
 from dashboard.catalog import METRICS
-from dashboard.queries import get_all_players, get_last_refresh, get_team_fixtures
+from dashboard.queries import get_all_players, get_last_refresh, get_schema_version, get_team_fixtures
 from fpl_analytics.config import MIN_MINUTES_FOR_PER_90
+from fpl_analytics.contract import schema_version
 from fpl_analytics.refresh import is_stale, read_last_run
 
 POSITIONS = ["GK", "DEF", "MID", "FWD"]
@@ -28,26 +29,28 @@ def format_utc(timestamp: object, fmt: str) -> str:
     return ts.strftime(fmt)
 
 
-# Columns every page needs. The app's code and its data are deployed
-# separately — the code from the repository, the data from a published
-# release — so a new column can reach the code first. When that happens the
-# pages must say so, not raise a KeyError halfway down.
-REQUIRED_COLUMNS = ["points_per_match", "next_fixtures", "position", "price", "team_short"]
-
-
 def load_players_or_stop() -> pd.DataFrame:
+    """The players table, or a clear message when there is no usable data.
+
+    The app's code and its data are deployed separately: the code from the
+    repository, the data from a published release. So the database can come
+    from older code than the app. Its schema version (see
+    fpl_analytics/schema.json) tells: when it is older than the code's, the
+    pages could fail halfway down, so get new data or say why not. A database
+    newer than the code is used: the new code is on its way.
+    """
     players = get_all_players()
     if players.empty:
         st.warning(NO_DATA_MESSAGE)
         st.stop()
 
-    missing = [c for c in REQUIRED_COLUMNS if c not in players.columns]
-    if missing:
-        players = _refresh_stale_data(missing)
+    data_version, code_version = get_schema_version(), schema_version()
+    if data_version < code_version:
+        players = _refresh_stale_data(data_version, code_version)
     return players
 
 
-def _refresh_stale_data(missing: list[str]) -> pd.DataFrame:
+def _refresh_stale_data(data_version: int, code_version: int) -> pd.DataFrame:
     """Fetch the published data again, once, then give up with a clear message."""
     from fpl_analytics.datasource import database_url, ensure_database
 
@@ -61,12 +64,12 @@ def _refresh_stale_data(missing: list[str]) -> pd.DataFrame:
         st.warning(
             "The published data is older than this app, so some pages cannot be drawn yet. "
             "The next scheduled refresh will fix it, usually within the hour. "
-            f"Missing: {', '.join(missing)}."
+            f"(Data schema {data_version}, app schema {code_version}.)"
         )
     else:
         st.warning(
             "The data file is older than this app. Run `poetry run fpl-pipeline` to rebuild it. "
-            f"Missing: {', '.join(missing)}."
+            f"(Data schema {data_version}, app schema {code_version}.)"
         )
     st.stop()
 

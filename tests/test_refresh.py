@@ -112,3 +112,16 @@ def test_ensure_database_force_skips_the_age_check(tmp_path, monkeypatch):
     assert ds.ensure_database(url="https://example.test/fpl.duckdb", session=http, force=True) == "downloaded"
     assert http.gets == 1
     assert (tmp_path / "fpl.duckdb").read_bytes() == b"new"
+
+
+def test_refresh_does_not_retry_a_schema_error(tmp_data):
+    from fpl_analytics.contract import SchemaError
+
+    calls, sleeps = [], []
+
+    def schema_broken():
+        calls.append(1)
+        raise SchemaError("mart_players does not match")
+
+    record = refresh.run_refresh(run=schema_broken, sleep=sleeps.append, alert=lambda *a: None, attempts=3)
+    assert record["status"] == "failed" and len(calls) == 1 and sleeps == []
