@@ -39,6 +39,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # The pipeline carries the refresh log over from the previous database
+      # and compares row counts with the previous run. Without this step every
+      # CI run starts from nothing, so the log has one row and the check is off.
+      # The first run, before any release exists, has no file: that is fine.
+      - name: Download the previous database
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data
+          gh release download data-latest --pattern fpl.duckdb --dir data --clobber \
+            || echo "No published database yet: starting a new refresh log."
+
       - name: Build the database from the FPL API
         run: python -m fpl_analytics.pipeline
 

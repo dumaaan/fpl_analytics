@@ -18,27 +18,45 @@ _session = requests.Session()
 _session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
 
 
-def fetch_json(url: str, retries: int = 2, backoff_seconds: float = 1.0) -> dict:
-    """GET a URL as JSON, retrying on failure with linear backoff. Client
-    errors (4xx, such as an unknown team ID) raise at once: a retry cannot fix them."""
-    last_error: Exception | None = None
+# Statuses that a later attempt can fix: rate limiting, and server errors.
+RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+# The longest wait taken from a Retry-After header, so a bad header cannot stall the run.
+MAX_RETRY_AFTER_SECONDS = 60.0
+
+
+def _retry_after_seconds(response: requests.Response | None) -> float | None:
+    if response is None:
+        return None
+    value = response.headers.get("Retry-After")
+    try:
+        return min(float(value), MAX_RETRY_AFTER_SECONDS) if value is not None else None
+    except ValueError:
+        return None  # an HTTP date: use the normal backoff
+
+
+def fetch_json(url: str, retries: int = 3, backoff_seconds: float = 1.0,
+               session: requests.Session | None = None, sleep=time.sleep) -> dict:
+    """GET a URL as JSON. Retries network errors, rate limiting (429) and
+    server errors (5xx) with exponential backoff, and waits as long as a
+    Retry-After header asks. Other client errors (4xx, such as an unknown team
+    ID) raise at once: a retry cannot fix them."""
+    http = session or _session
     for attempt in range(retries + 1):
         try:
-            response = _session.get(url, timeout=15)
+            response = http.get(url, timeout=15)
             response.raise_for_status()
             return response.json()
         except requests.HTTPError as exc:
-            if exc.response is not None and exc.response.status_code < 500:
+            status = exc.response.status_code if exc.response is not None else None
+            if status not in RETRYABLE_STATUSES or attempt == retries:
                 raise
-            last_error = exc
-            if attempt < retries:
-                time.sleep(backoff_seconds * (attempt + 1))
-        except requests.RequestException as exc:
-            last_error = exc
-            if attempt < retries:
-                time.sleep(backoff_seconds * (attempt + 1))
-    assert last_error is not None
-    raise last_error
+            wait = _retry_after_seconds(exc.response)
+        except requests.RequestException:
+            if attempt == retries:
+                raise
+            wait = None
+        sleep(wait if wait is not None else backoff_seconds * 2 ** attempt)
+    raise AssertionError("unreachable")
 
 
 def save_raw_json(name: str, data: dict | list) -> None:

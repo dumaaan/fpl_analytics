@@ -132,6 +132,23 @@ when it is set.
 `poetry run fpl-publish` uploads the local database to the release, if GitHub
 Actions is ever unable to reach the FPL API.
 
+**The pipeline replaces the database only when the new data passes its checks.**
+If one check fails, the run stops and the previous database stays in place:
+
+- Every player's history must download. A player that still fails after the
+  retries stops the run, so no player is silently missing.
+- Keys must be unique and complete, and every reference must point to a row
+  that exists (each match to a fixture, each fixture to a team).
+- Row counts must not fall more than 5% below the previous successful run of
+  the same season.
+- Every table must match `fpl_analytics/schema.json`, column for column and
+  type for type. When you add, remove or rename a column, update that file and
+  add 1 to its `version`. The dashboard compares this version with the version
+  in the database, so it can tell when the data comes from older code.
+
+Each successful run adds a row to `data_refresh_log`, with row counts, the
+season, the schema version and the git commit that built the data.
+
 ## Checking the model
 
 ```bash
