@@ -6,7 +6,10 @@ def run_pipeline() -> None:
     """Entry point for `poetry run fpl-pipeline`."""
     import argparse
 
+    from fpl_analytics.logs import setup_logging
     from fpl_analytics.pipeline import PipelineBusy, run
+
+    setup_logging()
 
     parser = argparse.ArgumentParser(description="Fetch FPL data into the raw store and build the database.")
     parser.add_argument("--from-raw", metavar="RUN",

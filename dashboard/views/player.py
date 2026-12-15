@@ -13,7 +13,7 @@ from dashboard.charts import (
 )
 from dashboard.common import ease_cell_style, load_players_or_stop, position_percentiles
 from dashboard.queries import get_player_history, get_team_fixtures
-from fpl_analytics.config import MIN_MINUTES_FOR_PER_90
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90
 
 NO_COMPARE = -1
 

@@ -10,15 +10,8 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from fpl_analytics.config import (
-    BENCH_WEIGHT,
-    FORMATIONS,
-    MAX_FREE_TRANSFERS,
-    MAX_PLAYERS_PER_TEAM,
-    MIN_GAIN_PER_GW,
-    MIN_MINUTES_FOR_PER_90,
-    TRANSFER_HIT_COST,
-)
+from fpl_analytics.rules import FORMATIONS, MAX_FREE_TRANSFERS, MAX_PLAYERS_PER_TEAM, TRANSFER_HIT_COST
+from fpl_analytics.settings import BENCH_WEIGHT, MIN_GAIN_PER_GW, MIN_MINUTES_FOR_PER_90
 
 HORIZON_COLUMNS = {1: "xpts_next_gw", 3: "xpts_next_3gw", 5: "xpts_next_5gw"}
 CHIPS_THAT_KEEP_FREE_TRANSFERS = {"wildcard", "freehit"}

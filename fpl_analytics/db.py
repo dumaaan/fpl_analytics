@@ -4,7 +4,7 @@ import duckdb
 import pandas as pd
 
 from fpl_analytics import contract
-from fpl_analytics.config import DATA_DIR, DB_PATH
+from fpl_analytics.paths import DATA_DIR, DB_PATH
 
 REFRESH_LOG = "data_refresh_log"
 

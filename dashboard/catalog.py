@@ -3,7 +3,7 @@ the column set, chart axes and percentile profile for each position page."""
 
 from dataclasses import dataclass
 
-from fpl_analytics.config import MIN_MINUTES_FOR_PER_90
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90
 
 
 @dataclass(frozen=True)

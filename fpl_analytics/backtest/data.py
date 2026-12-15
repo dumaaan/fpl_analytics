@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import duckdb
 import pandas as pd
 
-from fpl_analytics.config import DB_PATH, EXTERNAL_DIR
+from fpl_analytics.paths import DB_PATH, EXTERNAL_DIR
 from fpl_analytics.transform.scoring import Scoring
 from fpl_analytics.transform.teams import assign_team_ids
 

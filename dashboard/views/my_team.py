@@ -21,7 +21,9 @@ from fpl_analytics.advisor import (
     transfer_hit,
     with_fallback_projection,
 )
-from fpl_analytics.config import ENTRY_PICKS_URL, MAX_FREE_TRANSFERS, MIN_GAIN_PER_GW, MIN_MINUTES_FOR_PER_90
+from fpl_analytics.api import ENTRY_PICKS_URL
+from fpl_analytics.rules import MAX_FREE_TRANSFERS
+from fpl_analytics.settings import MIN_GAIN_PER_GW, MIN_MINUTES_FOR_PER_90
 from fpl_analytics.fetch.client import fetch_json
 from fpl_analytics.fetch.entry import fetch_team
 

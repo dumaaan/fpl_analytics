@@ -106,20 +106,27 @@ rather than as zero.
 
 ## How it stays current
 
+Everything runs in GitHub Actions; no computer of yours has to be on.
+
 ```
 GitHub Actions, daily at 09:30 UTC
-  builds the data  ->  publishes fpl.duckdb to the data-latest release
+  fetches the FPL API  ->  archives the raw responses to the raw-YYYY-MM release
+  builds the data      ->  publishes fpl.duckdb to the data-latest release
                                 |
 the hosted dashboard  <---------+  downloads it, then re-checks every 30 minutes
 ```
 
-Each run first saves every API response to the raw store (see Data). In GitHub
-Actions that store is deleted with the machine after the run, so the raw history
-that is kept is the one on the computer that runs the local daily refresh
-(`poetry run fpl-schedule install`).
-
 The job also runs whenever the pipeline code changes, so new data follows new
-code within minutes. Run it by hand from the repository's Actions tab.
+code within minutes. Run it by hand from the repository's Actions tab. If a run
+fails, GitHub emails you, the dashboard keeps the previous data, and after 36
+hours it shows a warning.
+
+Each run's raw responses go to a release for its month (`raw-2026-12`, one
+asset per run, never replaced), because the machine that fetched them is
+deleted after the job. One release per month stays far below GitHub's limit of
+1,000 assets per release.
+
+A second workflow runs the tests on every pull request and on `main`.
 
 ## Working on it
 
@@ -129,8 +136,22 @@ poetry run fpl-pipeline      # fetch from the FPL API, save it, build data/fpl.d
 poetry run fpl-pipeline --from-raw latest    # build again from saved data, no API calls
 poetry run fpl-pipeline --from-raw 2026-12-14 --output /tmp/old.duckdb    # a past day
 poetry run fpl-dashboard     # open the app at localhost:8501
+poetry run fpl-raw pull      # download the archived raw runs (fpl-raw list shows them)
 poetry run pytest
 ```
+
+Logs go to stderr with UTC times and the duration of each step;
+`FPL_LOG_LEVEL=DEBUG` shows more.
+
+**Dependencies** are locked in `poetry.lock`. GitHub Actions and Streamlit Cloud
+install the same versions from `requirements.txt` (and `requirements-dev.txt`
+for the tests), which are exported from the lock; a test fails if they differ.
+After changing a dependency, run `poetry lock` and the export command at the top
+of `requirements.txt`.
+
+**Settings** are split by kind: `paths.py` (where files go), `api.py` (FPL
+endpoints), `rules.py` (FPL's game rules) and `settings.py` (this project's
+analysis and model choices, each with the reason for its value).
 
 The pipeline makes one API call per player, so it takes a few minutes. The
 dashboard reads the local file when `FPL_DB_URL` is unset, and the published one

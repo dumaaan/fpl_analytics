@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fpl_analytics.config import MIN_MINUTES_FOR_PER_90
+from fpl_analytics.settings import MIN_MINUTES_FOR_PER_90
 from fpl_analytics.transform.marts import _gameweek_aggregates
 from fpl_analytics.transform.metrics import per_90, safe_divide, shrunk_rate
 from fpl_analytics.transform.scoring import POINT_SOURCES, Scoring, add_points_breakdown
